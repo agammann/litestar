@@ -544,6 +544,9 @@ class SchemaCreator:
             A schema instance.
         """
         if (ref := self.schema_registry.get_reference_for_field_definition(field_definition)) is not None:
+            component = self.schema_registry.from_reference(ref).schema
+            if component.properties is not None:  # Recursive references can point to an unfinished component.
+                self._generate_examples_if_needed(field_definition, component)
             return ref
 
         schema = plugin.to_openapi_schema(field_definition=field_definition, schema_creator=self)
@@ -694,10 +697,15 @@ class SchemaCreator:
         return ref or schema
 
     def _generate_examples_if_needed(self, field: FieldDefinition, schema: Schema) -> None:
-        if self.generate_examples and not schema.examples:
-            from litestar._openapi.schema_generation.examples import create_examples_for_field
+        if not self.generate_examples or schema.examples:
+            return
+        kwarg = field.kwarg_definition
+        if kwarg and (kwarg.examples or (kwarg.schema_extra or {}).get("examples")):
+            return
 
-            schema.examples = get_json_schema_formatted_examples(create_examples_for_field(field))
+        from litestar._openapi.schema_generation.examples import create_examples_for_field
+
+        schema.examples = get_json_schema_formatted_examples(create_examples_for_field(field))
 
     def create_component_schema(
         self,
